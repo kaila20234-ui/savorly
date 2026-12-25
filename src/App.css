@@ -4314,6 +4314,14 @@ button:focus-visible,a:focus-visible,input:focus-visible {
   max-width: 700px;
 }
 
+.seller-cover-preview {
+  display: block;
+  width: min(100%, 420px);
+  max-height: 220px;
+  border-radius: 8px;
+  object-fit: cover;
+}
+
 .seller-storefront-editor input[type=color] {
   width: 54px;
   min-height: 40px;

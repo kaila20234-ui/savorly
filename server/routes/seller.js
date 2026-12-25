@@ -1,5 +1,6 @@
-import { Router } from 'express'
+import express, { Router } from 'express'
 import { randomUUID } from 'node:crypto'
+import { rateLimit } from 'express-rate-limit'
 import { z } from 'zod'
 import { Listing } from '../models/Listing.js'
 import { Order } from '../models/Order.js'
@@ -14,8 +15,21 @@ import { activateSellerPlanPayment } from '../lib/seller-plans.js'
 import { config } from '../config.js'
 import { deliveryAreasInputSchema, normalizeDeliveryAreas } from '../lib/delivery-areas.js'
 import { parsePickupConfirmation } from '../lib/fulfillment.js'
+import {
+  MAX_IMAGE_UPLOAD_BYTES,
+  normalizeListingImage,
+  normalizeStoreCoverImage,
+} from '../lib/profile-image.js'
+import { uploadImage } from '../services/cloudinary.js'
 
 const router = Router()
+const imageUploadLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 30,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  message: { error: 'Too many image uploads. Try again later.' },
+})
 const listingInputSchema = z.object({
   name: z.string().trim().min(2).max(120),
   description: z.string().trim().min(5).max(1500),
@@ -47,6 +61,38 @@ async function getSellerPlanFeatures(store) {
 }
 
 router.use(requireAuth, requireRole('seller'))
+
+router.put('/images/listing', imageUploadLimiter, express.raw({ type: 'application/octet-stream', limit: MAX_IMAGE_UPLOAD_BYTES }), asyncHandler(async (req, res) => {
+  const extension = req.get('X-Image-Extension')?.toLowerCase() || ''
+  const contentType = req.get('X-Image-Type')?.toLowerCase() || ''
+  const image = await normalizeListingImage(req.body, extension, contentType)
+  const store = await getSellerStore(req.user._id)
+  if (store.status === 'rejected' || store.status === 'suspended') {
+    throw new AppError(403, 'This store cannot upload listing photos.')
+  }
+  const uploaded = await uploadImage(image, {
+    folder: `savorly/stores/${store._id}/listings`,
+    publicId: randomUUID(),
+  })
+  res.status(201).json({ photoUrl: uploaded.secureUrl })
+}))
+
+router.put('/images/store-cover', imageUploadLimiter, express.raw({ type: 'application/octet-stream', limit: MAX_IMAGE_UPLOAD_BYTES }), asyncHandler(async (req, res) => {
+  const extension = req.get('X-Image-Extension')?.toLowerCase() || ''
+  const contentType = req.get('X-Image-Type')?.toLowerCase() || ''
+  const image = await normalizeStoreCoverImage(req.body, extension, contentType)
+  const store = await getSellerStore(req.user._id)
+  const features = await getSellerPlanFeatures(store)
+  if (!features.coverImage) throw new AppError(403, 'A store cover image is not included in your seller plan.')
+  const uploaded = await uploadImage(image, {
+    folder: `savorly/stores/${store._id}`,
+    publicId: 'cover',
+  })
+  store.coverImageUrl = uploaded.secureUrl
+  store.coverImagePublicId = uploaded.publicId
+  await store.save()
+  res.status(201).json({ coverImageUrl: uploaded.secureUrl })
+}))
 
 router.get('/plans', asyncHandler(async (req, res) => {
   const [store, settings] = await Promise.all([

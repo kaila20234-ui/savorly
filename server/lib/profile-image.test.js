@@ -2,7 +2,12 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import sharp from 'sharp'
 import { AppError } from './errors.js'
-import { MAX_PROFILE_IMAGE_BYTES, normalizeProfileImage } from './profile-image.js'
+import {
+  MAX_PROFILE_IMAGE_BYTES,
+  normalizeListingImage,
+  normalizeProfileImage,
+  normalizeStoreCoverImage,
+} from './profile-image.js'
 
 async function createPng(width = 20, height = 20) {
   return sharp({
@@ -22,6 +27,15 @@ test('normalizes a valid image to metadata-free WebP', async () => {
   assert.equal(metadata.format, 'webp')
   assert.equal(metadata.width, 20)
   assert.equal(metadata.height, 20)
+})
+
+test('resizes menu and store cover photos to their delivery dimensions', async () => {
+  const png = await createPng(2000, 1000)
+  const menuMetadata = await sharp(await normalizeListingImage(png, '.png', 'image/png')).metadata()
+  const coverMetadata = await sharp(await normalizeStoreCoverImage(png, '.png', 'image/png')).metadata()
+
+  assert.deepEqual([menuMetadata.width, menuMetadata.height], [1200, 600])
+  assert.deepEqual([coverMetadata.width, coverMetadata.height], [1600, 700])
 })
 
 test('strips orientation metadata and rejects oversized dimensions', async () => {

@@ -38,6 +38,7 @@ const storeSchema = new mongoose.Schema(
     paystackEmailToken: { type: String, default: '', select: false },
     accentColor: { type: String, default: '#66804c', match: /^#[\da-f]{6}$/i },
     coverImageUrl: { type: String, default: '', maxlength: 2048 },
+    coverImagePublicId: { type: String, default: '', select: false },
     layoutStyle: { type: String, enum: ['classic', 'editorial', 'grid'], default: 'classic' },
     featuredListingIds: { type: [mongoose.Schema.Types.ObjectId], ref: 'Listing', default: [] },
   },

@@ -14,8 +14,10 @@ import paystackWebhookRoutes from './routes/paystack-webhook.js'
 import supportRoutes from './routes/support.js'
 import conversationRoutes from './routes/conversations.js'
 import marketplaceSettingsRoutes from './routes/marketplace-settings.js'
+import cronRoutes from './routes/cron.js'
 
 const app = express()
+if (process.env.VERCEL === '1') app.set('trust proxy', 1)
 const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   limit: 20,
@@ -32,7 +34,13 @@ const supportLimiter = rateLimit({
 })
 
 app.disable('x-powered-by')
-app.use(helmet())
+app.use(helmet({
+  contentSecurityPolicy: {
+    directives: {
+      imgSrc: ["'self'", 'data:', 'https://res.cloudinary.com'],
+    },
+  },
+}))
 app.use(cookieParser())
 app.get('/api/health', (_req, res) => {
   const ready = mongoose.connection.readyState === 1
@@ -50,6 +58,7 @@ app.use('/api/seller', sellerRoutes)
 app.use('/api/orders', orderRoutes)
 app.use('/api/conversations', conversationRoutes)
 app.use('/api/marketplace-settings', marketplaceSettingsRoutes)
+app.use('/api/cron', cronRoutes)
 app.use('/api/admin', adminRoutes)
 app.use('/api/manager', managerRoutes)
 app.use(notFound)

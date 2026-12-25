@@ -10,6 +10,8 @@ const userSchema = new mongoose.Schema(
     status: { type: String, enum: ['active', 'suspended'], default: 'active', required: true },
     hasProfileImage: { type: Boolean, default: false },
     profileImage: { type: Buffer, select: false },
+    profileImageUrl: { type: String, default: '', select: false },
+    profileImagePublicId: { type: String, default: '', select: false },
   },
   { timestamps: true, toJSON: { virtuals: true }, toObject: { virtuals: true } },
 )
@@ -18,6 +20,8 @@ userSchema.set('toJSON', {
   transform(_doc, ret) {
     delete ret.passwordHash
     delete ret.profileImage
+    delete ret.profileImageUrl
+    delete ret.profileImagePublicId
     delete ret.__v
     return ret
   },

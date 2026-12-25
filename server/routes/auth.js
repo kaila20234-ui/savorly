@@ -8,6 +8,7 @@ import { Store } from '../models/Store.js'
 import { AppError, asyncHandler } from '../lib/errors.js'
 import { authCookieName, clearSessionCookie, requireAuth, setSessionCookie } from '../middleware/auth.js'
 import { MAX_PROFILE_IMAGE_BYTES, normalizeProfileImage } from '../lib/profile-image.js'
+import { deleteImage, downloadAuthenticatedImage, uploadImage } from '../services/cloudinary.js'
 
 const router = Router()
 const registrationSchema = z.object({
@@ -160,8 +161,13 @@ router.patch('/me/password', requireAuth, passwordChangeLimiter, asyncHandler(as
 }))
 
 router.get('/me/profile-image', requireAuth, asyncHandler(async (req, res) => {
-  const user = await User.findById(req.user._id).select('+profileImage')
-  if (!user?.profileImage) throw new AppError(404, 'No profile photo has been uploaded.')
+  const user = await User.findById(req.user._id).select('+profileImage +profileImagePublicId')
+  if (!user?.profileImage && !user?.profileImagePublicId) {
+    throw new AppError(404, 'No profile photo has been uploaded.')
+  }
+  const image = user.profileImagePublicId
+    ? await downloadAuthenticatedImage(user.profileImagePublicId)
+    : user.profileImage
 
   res.set({
     'Cache-Control': 'private, no-store, max-age=0',
@@ -169,7 +175,7 @@ router.get('/me/profile-image', requireAuth, asyncHandler(async (req, res) => {
     'Content-Type': 'image/webp',
     'X-Content-Type-Options': 'nosniff',
   })
-  res.send(user.profileImage)
+  res.send(image)
 }))
 
 router.put(
@@ -181,9 +187,20 @@ router.put(
     const extension = req.get('X-Profile-Image-Extension')?.toLowerCase() || ''
     const contentType = req.get('X-Profile-Image-Type')?.toLowerCase() || ''
     const image = await normalizeProfileImage(req.body, extension, contentType)
+    const uploaded = await uploadImage(image, {
+      folder: 'savorly/profiles',
+      publicId: `user-${req.user._id}`,
+      deliveryType: 'authenticated',
+    })
     await User.updateOne(
       { _id: req.user._id },
-      { $set: { profileImage: image, hasProfileImage: true } },
+      {
+        $set: {
+          profileImagePublicId: uploaded.publicId,
+          hasProfileImage: true,
+        },
+        $unset: { profileImage: 1, profileImageUrl: 1 },
+      },
     )
     req.user.hasProfileImage = true
     res.json({ user: publicUser(req.user, null) })
@@ -191,9 +208,14 @@ router.put(
 )
 
 router.delete('/me/profile-image', requireAuth, profileImageLimiter, asyncHandler(async (req, res) => {
+  const user = await User.findById(req.user._id).select('+profileImagePublicId')
+  if (user?.profileImagePublicId) await deleteImage(user.profileImagePublicId, 'authenticated')
   await User.updateOne(
     { _id: req.user._id },
-    { $unset: { profileImage: 1 }, $set: { hasProfileImage: false } },
+    {
+      $unset: { profileImage: 1, profileImageUrl: 1, profileImagePublicId: 1 },
+      $set: { hasProfileImage: false },
+    },
   )
   req.user.hasProfileImage = false
   res.json({ user: publicUser(req.user, null) })

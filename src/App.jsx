@@ -63,6 +63,37 @@ const categoryTiles = [
 const today = new Intl.DateTimeFormat('en-NG', { timeZone: 'Africa/Lagos', weekday: 'long', month: 'long', day: 'numeric' }).format(new Date())
 const currentYear = new Date().getFullYear()
 const currencyFormatters = new Map()
+const maxImageUploadBytes = 4 * 1024 * 1024
+
+function imageFileExtension(file) {
+  const extension = file.name.slice(file.name.lastIndexOf('.')).toLowerCase()
+  const allowedTypes = {
+    '.jpg': 'image/jpeg',
+    '.jpeg': 'image/jpeg',
+    '.png': 'image/png',
+    '.webp': 'image/webp',
+  }
+  if (!allowedTypes[extension] || file.type !== allowedTypes[extension]) {
+    throw new Error('Choose a JPG, PNG, or WebP image file.')
+  }
+  if (file.size > maxImageUploadBytes) {
+    throw new Error('Choose an image that is 4 MB or smaller.')
+  }
+  return extension
+}
+
+function uploadImageFile(path, file, headerPrefix = 'X-Image') {
+  const extension = imageFileExtension(file)
+  return api(path, {
+    method: 'PUT',
+    headers: {
+      'Content-Type': 'application/octet-stream',
+      [`${headerPrefix}-Extension`]: extension,
+      [`${headerPrefix}-Type`]: file.type,
+    },
+    body: file,
+  })
+}
 
 function formatCurrency(amount, currency = 'NGN') {
   const code = currency.toUpperCase()
@@ -630,6 +661,7 @@ function SellerView({ user }) {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [addingListing, setAddingListing] = useState(false)
+  const [listingPhotoUrl, setListingPhotoUrl] = useState('')
   const [acceptingPickupOrder, setAcceptingPickupOrder] = useState(null)
   const [busy, setBusy] = useState(false)
 
@@ -692,14 +724,33 @@ function SellerView({ user }) {
           category: form.get('category'),
           priceCents: Math.round(Number(form.get('price')) * 100),
           quantity: Number(form.get('quantity')),
-          photoUrl: form.get('photoUrl') || '',
+          photoUrl: listingPhotoUrl,
           pickupAvailable: form.get('pickupAvailable') === 'on',
           sellerDeliveryAvailable: form.get('sellerDeliveryAvailable') === 'on',
         }),
       })
       setAddingListing(false)
+      setListingPhotoUrl('')
       setNotice('Listing submitted for admin review.')
       await refresh()
+    } catch (requestError) {
+      setError(requestError.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function uploadListingPhoto(event) {
+    const file = event.currentTarget.files?.[0]
+    event.currentTarget.value = ''
+    if (!file) return
+    setBusy(true)
+    setError('')
+    setNotice('')
+    try {
+      const result = await uploadImageFile('/api/seller/images/listing', file)
+      setListingPhotoUrl(result.photoUrl)
+      setNotice('Menu photo uploaded.')
     } catch (requestError) {
       setError(requestError.message)
     } finally {
@@ -792,7 +843,7 @@ function SellerView({ user }) {
       <WorkspaceSidebar role="seller" active={active} onSelect={setActive} user={user} store={store} />
       <section className="workspace-main">
         <div className="workspace-top"><div className="breadcrumbs">Your business <Icon name="chevron" size={13} /> {active}</div><span className="date-label">{today}</span></div>
-        <div className="workspace-title-row"><div><span className="eyebrow">{store?.status?.replace('_', ' ').toUpperCase() || 'SELLER WORKSPACE'}</span><h1>{active === 'Orders' ? 'Your orders' : `Welcome, ${user.name}`}<span className="brand-period">.</span></h1><p>{store?.status === 'pending_review' ? 'Your store is awaiting admin approval. You can prepare listings in the meantime.' : 'Manage orders, menu items, store details, and payments.'}</p></div>{active === 'My menu' && <button className="primary-button" onClick={() => setAddingListing(true)}><Icon name="plus" size={17} /> Add a menu item</button>}</div>
+        <div className="workspace-title-row"><div><span className="eyebrow">{store?.status?.replace('_', ' ').toUpperCase() || 'SELLER WORKSPACE'}</span><h1>{active === 'Orders' ? 'Your orders' : `Welcome, ${user.name}`}<span className="brand-period">.</span></h1><p>{store?.status === 'pending_review' ? 'Your store is awaiting admin approval. You can prepare listings in the meantime.' : 'Manage orders, menu items, store details, and payments.'}</p></div>        {active === 'My menu' && <button className="primary-button" onClick={() => { setListingPhotoUrl(''); setAddingListing(true) }}><Icon name="plus" size={17} /> Add a menu item</button>}</div>
         {error && <p className="form-error" role="alert">{error}</p>}
         {notice && <p className="seller-notice" role="status">{notice}</p>}
         {active === 'Overview' && <section className="seller-plan-promo">
@@ -849,8 +900,8 @@ function SellerView({ user }) {
           {error && <p className="form-error" role="alert">{error}</p>}
           <button className="primary-button dialog-submit" disabled={busy}>{busy ? 'Accepting order…' : 'Save pickup details & accept'}</button>
         </form></section></div>}
-        {addingListing && <div className="dialog-backdrop"><section className="app-dialog" role="dialog" aria-modal="true" aria-labelledby="listing-form-title"><button className="dialog-close" type="button" onClick={() => setAddingListing(false)} aria-label="Close dialog">×</button><span className="eyebrow">YOUR MENU</span><h2 id="listing-form-title">Add a dish.</h2><form className="app-form" onSubmit={addListing}>
-          <label>Name<input name="name" required minLength="2" maxLength="120" /></label><label>Description<textarea name="description" required minLength="5" maxLength="1500" /></label><label>Category<input name="category" required /></label><label>Price in naira<input name="price" type="number" min="0.50" step="0.01" required /></label><label>Quantity<input name="quantity" type="number" min="0" max="10000" required /></label><label>Photo URL<input name="photoUrl" type="url" /></label>
+        {addingListing && <div className="dialog-backdrop"><section className="app-dialog" role="dialog" aria-modal="true" aria-labelledby="listing-form-title"><button className="dialog-close" type="button" onClick={() => { setAddingListing(false); setListingPhotoUrl('') }} aria-label="Close dialog">×</button><span className="eyebrow">YOUR MENU</span><h2 id="listing-form-title">Add a dish.</h2><form className="app-form" onSubmit={addListing}>
+          <label>Name<input name="name" required minLength="2" maxLength="120" /></label><label>Description<textarea name="description" required minLength="5" maxLength="1500" /></label><label>Category<input name="category" required /></label><label>Price in naira<input name="price" type="number" min="0.50" step="0.01" required /></label><label>Quantity<input name="quantity" type="number" min="0" max="10000" required /></label><label>Menu photo<input type="file" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" disabled={busy} onChange={uploadListingPhoto} /></label>{listingPhotoUrl && <img className="seller-cover-preview" src={listingPhotoUrl} alt="Uploaded menu item preview" />}
           <label className="checkbox-field"><input name="pickupAvailable" type="checkbox" defaultChecked /> Pickup available</label>
           <label className="checkbox-field"><input name="sellerDeliveryAvailable" type="checkbox" disabled={!store?.sellerDeliveryEnabled || !store?.deliveryAreas?.length} /> Local delivery available{(!store?.sellerDeliveryEnabled || !store?.deliveryAreas?.length) && <small>Add delivery areas and enable delivery in Settings first.</small>}</label>
           <button className="primary-button dialog-submit" disabled={busy}>{busy ? 'Submitting…' : 'Submit for review'}</button>
@@ -935,6 +986,25 @@ function SellerPlansAndStorefront({ store, listings, onStoreUpdated }) {
     }
   }
 
+  async function uploadStoreCover(event) {
+    const file = event.currentTarget.files?.[0]
+    event.currentTarget.value = ''
+    if (!file) return
+    setBusy(true)
+    setError('')
+    setNotice('')
+    try {
+      const result = await uploadImageFile('/api/seller/images/store-cover', file)
+      setCoverImageUrl(result.coverImageUrl)
+      onStoreUpdated({ ...store, coverImageUrl: result.coverImageUrl })
+      setNotice('Store cover uploaded.')
+    } catch (requestError) {
+      setError(requestError.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
   function toggleFeaturedListing(id) {
     setFeaturedListingIds((current) => current.includes(id)
       ? current.filter((listingId) => listingId !== id)
@@ -980,7 +1050,8 @@ function SellerPlansAndStorefront({ store, listings, onStoreUpdated }) {
         {notice && <p className="seller-notice" role="status">{notice}</p>}
         <form className="seller-settings-form" onSubmit={saveStorefront}>
           <label>Brand color<input type="color" value={accentColor} disabled={!features.accentColor} onChange={(event) => setAccentColor(event.target.value)} />{!features.accentColor && <small>Available on an eligible seller plan.</small>}</label>
-          <label>Store cover image URL<input type="url" value={coverImageUrl} disabled={!features.coverImage} onChange={(event) => setCoverImageUrl(event.target.value)} placeholder="https://…" />{!features.coverImage && <small>Available on an eligible seller plan.</small>}</label>
+          <label>Store cover image<input type="file" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" disabled={!features.coverImage || busy} onChange={uploadStoreCover} />{!features.coverImage && <small>Available on an eligible seller plan.</small>}</label>
+          {coverImageUrl && <img className="seller-cover-preview" src={coverImageUrl} alt="Store cover preview" />}
           <label>Storefront layout<select value={layoutStyle} disabled={!features.customLayout} onChange={(event) => setLayoutStyle(event.target.value)}><option value="classic">Classic</option><option value="editorial">Editorial</option><option value="grid">Product grid</option></select>{!features.customLayout && <small>Advanced layouts are available on an eligible seller plan.</small>}</label>
           <fieldset className="seller-featured-listings"><legend>Featured menu items ({featuredListingIds.length}/{features.featuredListingsLimit || 0})</legend>
             {!features.featuredListingsLimit && <small>Featured items are available on an eligible seller plan.</small>}
@@ -2786,20 +2857,10 @@ function BuyerProfile({ user, onUserUpdated, activeSection, onOverview, onPerson
     event.currentTarget.value = ''
     if (!file) return
 
-    const extension = file.name.slice(file.name.lastIndexOf('.')).toLowerCase()
-    const allowedTypes = {
-      '.jpg': 'image/jpeg',
-      '.jpeg': 'image/jpeg',
-      '.png': 'image/png',
-      '.webp': 'image/webp',
-    }
-    if (!allowedTypes[extension] || file.type !== allowedTypes[extension]) {
-      setPhotoError('Choose a JPG, PNG, or WebP image file.')
-      setPhotoNotice('')
-      return
-    }
-    if (file.size > 5 * 1024 * 1024) {
-      setPhotoError('Choose an image that is 5 MB or smaller.')
+    try {
+      imageFileExtension(file)
+    } catch (validationError) {
+      setPhotoError(validationError.message)
       setPhotoNotice('')
       return
     }
@@ -2808,15 +2869,7 @@ function BuyerProfile({ user, onUserUpdated, activeSection, onOverview, onPerson
     setPhotoError('')
     setPhotoNotice('')
     try {
-      const result = await api('/api/auth/me/profile-image', {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/octet-stream',
-          'X-Profile-Image-Extension': extension,
-          'X-Profile-Image-Type': file.type,
-        },
-        body: file,
-      })
+      const result = await uploadImageFile('/api/auth/me/profile-image', file, 'X-Profile-Image')
       onUserUpdated(result.user)
       setPhotoNotice('Your profile photo has been updated.')
     } catch (requestError) {
@@ -2925,7 +2978,7 @@ function BuyerProfile({ user, onUserUpdated, activeSection, onOverview, onPerson
               {photoBusy ? 'Updating photo…' : user.profileImageUrl ? 'Change photo' : 'Add profile photo'}
             </button>
             {user.profileImageUrl && <button type="button" className="buyer-profile-photo-remove" onClick={removeProfilePhoto} disabled={photoBusy}>Remove</button>}
-            <span>JPG, PNG, or WebP · Max 5 MB</span>
+            <span>JPG, PNG, or WebP · Max 4 MB</span>
           </div>
           {photoError && <p className="form-error profile-feedback" role="alert">{photoError}</p>}
           {photoNotice && <p className="seller-notice profile-feedback" role="status">{photoNotice}</p>}

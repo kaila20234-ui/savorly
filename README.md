@@ -7,17 +7,28 @@ A React marketplace frontend with an Express API, MongoDB persistence, and Payst
 1. Install Node.js 20.19+ and start MongoDB locally.
 2. Copy `.env.example` to `.env`. Replace `JWT_SECRET` with a private random value of at least 32 characters. Keep `.env` local; never commit payment keys.
 3. Add a Paystack test secret key to `PAYSTACK_SECRET_KEY` when ready to test checkout, seller bank onboarding, and webhooks.
-4. Configure Paystack webhooks to call `https://your-public-api-origin/api/webhooks/paystack`. The API validates the `x-paystack-signature` using the Paystack secret key.
-5. Run `npm install`, then run `npm run dev` to start the API and frontend together.
-6. To create the first admin, set `ADMIN_EMAIL` and a strong `ADMIN_PASSWORD` in `.env`, then run `npm run create:admin`. The script only creates a new account; it will not change an existing user.
-7. To create the separate manager account, set `MANAGER_EMAIL` and a strong `MANAGER_PASSWORD` in `.env`, then run `npm run create:manager`. The script only creates a new account; it will not change an existing user.
-8. For an existing database, run `npm run migrate:nigeria` to update seller-store country codes. This does not change listing prices or historical orders.
+4. Set the Cloudinary credentials in `.env` if you want to test profile, listing, or storefront image uploads locally.
+5. Configure Paystack webhooks to call `https://your-public-api-origin/api/webhooks/paystack`. The API validates the `x-paystack-signature` using the Paystack secret key.
+6. Run `npm install`, then run `npm run dev` to start the API and frontend together.
+7. To create the first admin, set `ADMIN_EMAIL` and a strong `ADMIN_PASSWORD` in `.env`, then run `npm run create:admin`. The script only creates a new account; it will not change an existing user.
+8. To create the separate manager account, set `MANAGER_EMAIL` and a strong `MANAGER_PASSWORD` in `.env`, then run `npm run create:manager`. The script only creates a new account; it will not change an existing user.
+9. For an existing database, run `npm run migrate:nigeria` to update seller-store country codes. This does not change listing prices or historical orders.
 
 The Vite dev server proxies `/api` requests to `http://localhost:4000`. Production deployments should serve the frontend and API on the same origin or configure an explicit trusted origin and CSRF strategy before enabling cross-origin cookies.
 
 During development, the API retries temporary MongoDB connection failures every five seconds and watches only `server/` for code changes, so dependency-file updates do not restart it. Start MongoDB locally to let the API and frontend become available.
 
 Unexpected server failures return generic user-facing messages; validation details and stack traces are kept out of API responses. Full unexpected errors are logged server-side for diagnosis.
+
+## Vercel, MongoDB Atlas, and Cloudinary
+
+- Import the repository into Vercel with the Vite build command (`npm run build`) and output directory (`dist`). The catch-all function in `api/` serves the Express API, while `vercel.json` sends frontend routes to the SPA.
+- Add `MONGODB_URI` using the MongoDB Atlas connection string and allow Vercel's outbound connections in the Atlas network access settings. Keep the database user limited to the required database and permissions.
+- Set `JWT_SECRET` to a unique random value of at least 32 characters, `APP_ORIGIN` to the deployed HTTPS origin, and `PAYSTACK_SECRET_KEY` for live payments. Add Paystack's webhook URL as `https://your-domain/api/webhooks/paystack`.
+- Set `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, and `CLOUDINARY_API_SECRET` in Vercel's environment settings. Profile photos use Cloudinary's authenticated delivery type and are served through the signed-in API; menu photos and eligible seller storefront covers are public marketplace content. All uploads are validated and converted to WebP by the API before upload. The upload request limit is 4 MB.
+- If profile photos were uploaded with an earlier version that stored public Cloudinary URLs, run `npm run migrate:secure-profile-images` once with the Atlas and Cloudinary environment variables set before deploying this security change. The migration changes those assets to authenticated delivery and invalidates their old CDN URLs; invalidation can take a few minutes to propagate.
+- Vercel functions do not run the local API's in-process maintenance timers. Configure an external scheduler to call `GET https://your-domain/api/cron/maintenance` at least once per minute with `Authorization: Bearer <CRON_SECRET>`. Set `CRON_SECRET` to a unique random value of at least 32 characters in Vercel and the scheduler. This job expires unpaid order reservations and sends due seller plan-expiry notices; without frequent runs, reservations can remain held past their 30-minute checkout window. Vercel Hobby Cron cannot meet this interval.
+- Set provider credentials separately for Preview and Production as needed. Never commit or paste secrets into source files or public channels.
 
 ## Nigeria market and payments
 
@@ -30,7 +41,7 @@ Unexpected server failures return generic user-facing messages; validation detai
 
 ## Account types
 
-- **Buyer:** Select **Buyer sign in** from the header sign-in menu, or choose **Create account** to register. Buyer sign-in is available at `/buyer/login`; it accepts buyer credentials only. After sign-in, buyers land on their account overview, with separate sidebar destinations for **Personal details**, **Order overview**, **Order history**, and **Messages & offers**. Buyers can edit their display name, save a default delivery address for checkout, and upload a profile photo (JPEG, PNG, or WebP, up to 5 MB); the server validates and re-encodes photos before storing them privately. On the marketplace, buyers can choose a delivery area to see only listings from sellers who offer delivery there; they can also browse all listings and choose pickup where available.
+- **Buyer:** Select **Buyer sign in** from the header sign-in menu, or choose **Create account** to register. Buyer sign-in is available at `/buyer/login`; it accepts buyer credentials only. After sign-in, buyers land on their account overview, with separate sidebar destinations for **Personal details**, **Order overview**, **Order history**, and **Messages & offers**. Buyers can edit their display name, save a default delivery address for checkout, and upload a profile photo (JPEG, PNG, or WebP, up to 4 MB); the server validates and re-encodes photos before uploading them to Cloudinary with authenticated delivery. On the marketplace, buyers can choose a delivery area to see only listings from sellers who offer delivery there; they can also browse all listings and choose pickup where available.
 - **How it works:** Open `/how-it-works` for the standalone public page explaining discovery, messaging/negotiation, checkout, pickup, and delivery.
 - **Product details:** Select a food name or **View product** from the marketplace to open its standalone `/products/:listingId` page with seller, ingredients, allergens, fulfilment options, and add-to-bag or negotiation actions.
 - **Seller:** Select **Become a seller** and submit a seller application. Existing sellers select **Seller sign in** from the header sign-in menu, or use `/seller/login`; that page accepts seller credentials only. After login, select **Plans & storefront** in the seller workspace to see plans and pay. Listings stay hidden until admin approval. Approved sellers connect a Nigerian bank account through Paystack; Savorly does not store the account number.
