@@ -9150,6 +9150,13 @@ small {
   min-height: 36px;
 }
 
+.buyer-payout-note {
+  color: #536157;
+  grid-column: 1/-1;
+  margin: 0;
+  font-size: 13px;
+}
+
 .cart-buyer-details {
   color: #536157;
   background: #f5f7f1;

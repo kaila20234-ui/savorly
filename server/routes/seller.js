@@ -29,9 +29,10 @@ const listingInputSchema = z.object({
   sellerDeliveryAvailable: z.boolean().default(false),
 })
 
-async function getSellerStore(userId, includeSubscriptionDetails = false) {
+async function getSellerStore(userId, includeSubscriptionDetails = false, includePayoutDetails = false) {
   const query = Store.findOne({ owner: userId })
   if (includeSubscriptionDetails) query.select('+paystackSubscriptionCode +paystackEmailToken')
+  if (includePayoutDetails) query.select('+paystackTransferRecipientCode')
   const store = await query
   if (!store) throw new AppError(404, 'Seller store not found.')
   return store
@@ -367,35 +368,36 @@ router.post('/paystack/onboarding', asyncHandler(async (req, res) => {
     bankCode: z.string().trim().min(1).max(20),
     accountNumber: z.string().regex(/^\d{10}$/),
   }).strict().parse(req.body)
-  const store = await getSellerStore(req.user._id)
+  const store = await getSellerStore(req.user._id, false, true)
   if (store.status !== 'approved') throw new AppError(403, 'Your store must be approved before payment onboarding.')
-  if (store.paystackSubaccountCode) throw new AppError(409, 'A payout account is already connected. Contact support to change it.')
+  if (store.paystackTransferRecipientCode) throw new AppError(409, 'A payout account is already connected. Contact support to change it.')
   const verification = await paystackRequest(`/bank/resolve?account_number=${input.accountNumber}&bank_code=${encodeURIComponent(input.bankCode)}`)
-  const subaccount = await paystackRequest('/subaccount', {
+  const recipient = await paystackRequest('/transferrecipient', {
     method: 'POST',
     body: {
-      business_name: store.name,
-      settlement_bank: input.bankCode,
+      type: 'nuban',
+      name: verification.account_name,
       account_number: verification.account_number,
-      percentage_charge: 0,
-      description: `Savorly seller account for ${store.name}`,
-      primary_contact_email: req.user.email,
-      primary_contact_name: req.user.name,
+      bank_code: input.bankCode,
+      currency: 'NGN',
+      description: `Savorly seller payout for ${store.name}`,
     },
   })
-  store.paystackSubaccountCode = subaccount.subaccount_code
-  store.chargesEnabled = Boolean(subaccount.active)
-  store.payoutsEnabled = Boolean(subaccount.active)
+  if (!recipient.recipient_code) throw new AppError(502, 'Paystack did not return a valid payout recipient.')
+  store.paystackTransferRecipientCode = recipient.recipient_code
+  store.chargesEnabled = true
+  store.payoutsEnabled = Boolean(recipient.active)
   await store.save()
   res.json({ connected: true, chargesEnabled: store.chargesEnabled, payoutsEnabled: store.payoutsEnabled })
 }))
 
 router.get('/paystack/status', asyncHandler(async (req, res) => {
-  const store = await getSellerStore(req.user._id)
-  if (!store.paystackSubaccountCode) return res.json({ connected: false, chargesEnabled: false, payoutsEnabled: false })
-  const subaccount = await paystackRequest(`/subaccount/${encodeURIComponent(store.paystackSubaccountCode)}`)
-  store.chargesEnabled = Boolean(subaccount.active)
-  store.payoutsEnabled = Boolean(subaccount.active)
+  const store = await Store.findOne({ owner: req.user._id }).select('+paystackTransferRecipientCode')
+  if (!store) throw new AppError(404, 'Seller store not found.')
+  if (!store.paystackTransferRecipientCode) return res.json({ connected: false, chargesEnabled: false, payoutsEnabled: false })
+  const recipient = await paystackRequest(`/transferrecipient/${encodeURIComponent(store.paystackTransferRecipientCode)}`)
+  store.chargesEnabled = true
+  store.payoutsEnabled = Boolean(recipient.active)
   await store.save()
   res.json({ connected: true, chargesEnabled: store.chargesEnabled, payoutsEnabled: store.payoutsEnabled })
 }))

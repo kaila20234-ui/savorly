@@ -9,6 +9,19 @@ export function getPaymentDate(payment, fallbackDate = new Date()) {
   return paidAt && !Number.isNaN(paidAt.getTime()) ? paidAt : fallbackDate
 }
 
+export function getSellerPayoutCents(order) {
+  if (
+    !Number.isSafeInteger(order.totalCents)
+    || !Number.isSafeInteger(order.marketplaceFeeCents)
+    || order.totalCents < 1
+    || order.marketplaceFeeCents < 0
+    || order.marketplaceFeeCents >= order.totalCents
+  ) {
+    throw new RangeError('Order payout must be a positive safe integer.')
+  }
+  return order.totalCents - order.marketplaceFeeCents
+}
+
 export async function releaseInventory(orderItems) {
   await Promise.all(orderItems.map((item) => Listing.updateOne({ _id: item.listing }, { $inc: { quantity: item.quantity } })))
 }
@@ -26,6 +39,7 @@ export async function markOrderPaid(order, payment) {
       order.status = 'needs_support'
       if (payment.status === 'success') {
         order.paymentStatus = 'paid'
+        order.payoutStatus = 'held'
         order.paidAt = getPaymentDate(payment)
         if (payment.id !== undefined && payment.id !== null) order.paystackTransactionId = String(payment.id)
       }
@@ -37,6 +51,7 @@ export async function markOrderPaid(order, payment) {
   if (order.status === 'expired' || order.status === 'payment_failed') {
     order.status = 'needs_support'
     order.paymentStatus = 'paid'
+    order.payoutStatus = 'held'
     order.paidAt = getPaymentDate(payment)
     order.paystackTransactionId = String(payment.id)
     await order.save()
@@ -51,6 +66,7 @@ export async function markOrderPaid(order, payment) {
       $set: {
         status: 'awaiting_seller',
         paymentStatus: 'paid',
+        payoutStatus: 'held',
         paidAt: getPaymentDate(payment),
         paystackTransactionId: String(payment.id),
       },

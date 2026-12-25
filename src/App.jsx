@@ -809,7 +809,7 @@ function SellerView({ user }) {
           <div className="seller-live-list">{sellerOrders.map((order) => {
             const nextAction = { awaiting_seller: 'accept', accepted: 'preparing', preparing: 'ready', ready: 'complete' }[order.status]
             return <div className="seller-live-row" key={order._id}>
-              <span><strong>Order {order._id.slice(-6).toUpperCase()}</strong><small>{order.buyer?.name || 'Buyer'} · {order.items.map((item) => `${item.name} × ${item.quantity}`).join(', ')}</small><small>Paystack · payment {order.paymentStatus.replaceAll('_', ' ')}</small>{order.fulfillment === 'seller_delivery' ? <small className="seller-order-delivery">Deliver to: {order.deliveryArea} · {order.deliveryAddress} · Fee: {formatMinorUnits(order.deliveryFeeCents || 0, order.currency)}</small> : order.status === 'awaiting_seller' ? <small className="seller-order-delivery">Add pickup location and collection time when accepting.</small> : <small className="seller-order-delivery">Pickup: {order.pickupLocation} · {order.pickupWindow}{order.pickupInstructions ? ` · ${order.pickupInstructions}` : ''}</small>}</span>
+              <span><strong>Order {order._id.slice(-6).toUpperCase()}</strong><small>{order.buyer?.name || 'Buyer'} · {order.items.map((item) => `${item.name} × ${item.quantity}`).join(', ')}</small><small>Paystack · payment {order.paymentStatus.replaceAll('_', ' ')} · payout {order.payoutStatus.replaceAll('_', ' ')}</small>{order.fulfillment === 'seller_delivery' ? <small className="seller-order-delivery">Deliver to: {order.deliveryArea} · {order.deliveryAddress} · Fee: {formatMinorUnits(order.deliveryFeeCents || 0, order.currency)}</small> : order.status === 'awaiting_seller' ? <small className="seller-order-delivery">Add pickup location and collection time when accepting.</small> : <small className="seller-order-delivery">Pickup: {order.pickupLocation} · {order.pickupWindow}{order.pickupInstructions ? ` · ${order.pickupInstructions}` : ''}</small>}</span>
               <span className="status-pill blue"><i />{order.status.replaceAll('_', ' ')}</span>
               <strong>{formatMinorUnits(order.totalCents, order.currency)}</strong>
               {nextAction && <div className="seller-row-actions"><button className="accept-button" disabled={busy} onClick={() => nextAction === 'accept' && order.fulfillment === 'pickup' ? setAcceptingPickupOrder(order) : updateOrder(order._id, nextAction)}>{nextAction === 'accept' && order.fulfillment === 'pickup' ? 'Confirm pickup & accept' : nextAction}</button>{order.status === 'awaiting_seller' && <button className="review-button" disabled={busy} onClick={() => updateOrder(order._id, 'decline')}>Decline</button>}</div>}
@@ -824,7 +824,7 @@ function SellerView({ user }) {
         {active === 'Plans & storefront' && (store
           ? <SellerPlansAndStorefront store={store} listings={sellerListings} onStoreUpdated={setStore} />
           : <p className="seller-empty">Loading your store and plan options…</p>)}
-        {active === 'Payouts' && <section className="panel seller-live-panel"><div className="panel-heading"><div><h2>Payments & payouts</h2><p>Paystack securely processes Nigerian payments and seller payouts.</p></div></div>
+        {active === 'Payouts' && <section className="panel seller-live-panel"><div className="panel-heading"><div><h2>Payments & payouts</h2><p>Paystack processes buyer payments. Seller payouts are sent after the buyer confirms receipt.</p></div></div>
           <p>{paystackStatus ? `Connected: ${paystackStatus.connected ? 'yes' : 'no'} · Payments enabled: ${paystackStatus.chargesEnabled ? 'yes' : 'no'} · Payouts enabled: ${paystackStatus.payoutsEnabled ? 'yes' : 'no'}` : 'Check your Paystack account status or connect a payout account.'}</p>
           {paystackStatus?.connected
             ? <p className="seller-empty">Your payout account is connected. Contact marketplace support if you need to change the bank account.</p>
@@ -1627,7 +1627,7 @@ function ArchitectureView() {
           <p className="stage-caption">Managed storage and providers</p>
           <div className="database-card"><span className="database-mark"><Icon name="package" size={17} /></span><span><strong>MongoDB</strong><small>Users · listings · orders · payments</small></span></div>
           <div className="service-card"><Icon name="grid" size={14} /><span><strong>Object storage</strong><small>Food photos</small></span></div>
-          <div className="service-card"><Icon name="bag" size={14} /><span><strong>Paystack</strong><small>NGN checkout · refunds · subaccounts</small></span></div>
+          <div className="service-card"><Icon name="bag" size={14} /><span><strong>Paystack</strong><small>NGN checkout · refunds · seller transfers</small></span></div>
           <div className="service-card"><Icon name="bell" size={14} /><span><strong>Email / SMS</strong><small>Order updates</small></span></div>
         </div>
       </section>
@@ -1764,7 +1764,7 @@ function InfoDialog({ page, onClose, user }) {
         ['Using the marketplace', 'Keep your account details accurate, protect your password, and use the marketplace lawfully and respectfully.'],
         ['Buyers and orders', 'Review listing details before checkout. An order is submitted after payment confirmation; the seller is responsible for preparing the food and arranging the selected pickup or delivery.'],
         ['Sellers and listings', 'Sellers must provide accurate food, ingredient, allergen, availability, and fulfillment information. Seller applications and listings are reviewed before appearing publicly.'],
-        ['Payments and issues', 'Payments are processed in naira by Paystack. If an order has a problem, use your order details when contacting the marketplace operator so the issue can be reviewed.'],
+        ['Payments and issues', 'Payments are processed in naira by Paystack. Seller payouts are held until you confirm receipt. If an order has a problem, use your order details when contacting the marketplace operator so the issue can be reviewed.'],
       ],
     },
     help: {
@@ -2644,7 +2644,7 @@ function PaymentReceipt({ order, buyer, onClose }) {
           <span className="payment-receipt-brand"><span className="brand-mark"><Icon name="leaf" size={19} /></span><span>savorly<span className="brand-period">.</span></span></span>
           <span className="payment-receipt-label">PAYMENT RECEIPT</span>
           <h2 id="payment-receipt-title">Thank you for ordering local.</h2>
-          <p>Payment processed securely by Paystack</p>
+          <p>Processed by Paystack. Seller payout starts after you confirm receipt.</p>
         </header>
         <div className="payment-receipt-status">
           <span><Icon name="check" size={15} /> {paymentStatus}</span>
@@ -2688,6 +2688,7 @@ function BuyerOrders({ user, onBack, onOverview, onPersonalDetails, onOrderOverv
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
   const [receiptOrder, setReceiptOrder] = useState(null)
+  const [confirmingOrderId, setConfirmingOrderId] = useState('')
 
   useEffect(() => {
     Promise.resolve().then(async () => {
@@ -2701,6 +2702,21 @@ function BuyerOrders({ user, onBack, onOverview, onPersonalDetails, onOrderOverv
       }
     })
   }, [])
+
+  async function confirmReceipt(order) {
+    setError('')
+    setConfirmingOrderId(order._id)
+    try {
+      const result = await api(`/api/orders/${order._id}/confirm-receipt`, { method: 'POST' })
+      setOrders((current) => current.map((item) => item._id === order._id
+        ? { ...item, payoutStatus: result.payoutStatus }
+        : item))
+    } catch (requestError) {
+      setError(requestError.message)
+    } finally {
+      setConfirmingOrderId('')
+    }
+  }
 
   return (
     <main className="buyer-account-layout">
@@ -2717,11 +2733,16 @@ function BuyerOrders({ user, onBack, onOverview, onPersonalDetails, onOrderOverv
           <div><span className="eyebrow">{new Date(order.createdAt).toLocaleDateString()}</span><h2>{order.store?.name || 'Local seller'}</h2><p>{order.items.map((item) => `${item.name} × ${item.quantity}`).join(' · ')}</p></div>
           <span className="status-pill blue"><i />{order.status.replaceAll('_', ' ')}</span>
           <strong>{formatMinorUnits(order.totalCents, order.currency)}</strong>
-          <small>Payment: {order.paymentStatus.replaceAll('_', ' ')} · Paystack</small>
+          <small>Payment: {order.paymentStatus.replaceAll('_', ' ')} · Seller payout: {order.payoutStatus.replaceAll('_', ' ')}</small>
+          {order.payoutStatus === 'held' && <p className="buyer-payout-note">Your payment is held until you confirm that the order arrived.</p>}
+          {order.payoutStatus === 'transfer_pending' && <p className="buyer-payout-note">Receipt confirmed. The seller payout is processing.</p>}
+          {order.payoutStatus === 'paid_out' && <p className="buyer-payout-note">Receipt confirmed and seller payout sent.</p>}
+          {order.payoutStatus === 'failed' && <p className="buyer-payout-note">The payout needs support review. Your confirmation is recorded; contact marketplace support.</p>}
           {order.fulfillment === 'pickup'
             ? <div className="buyer-order-fulfillment"><strong>Pickup details</strong>{order.status === 'awaiting_seller' ? <p>The seller will confirm where and when to collect after accepting your order.</p> : <><p>{order.pickupLocation} · {order.pickupWindow}</p>{order.pickupInstructions && <p>{order.pickupInstructions}</p>}</>}</div>
             : <div className="buyer-order-fulfillment"><strong>Local delivery · {order.deliveryArea}</strong><p>{order.deliveryAddress}</p><p>Delivery fee: {formatMinorUnits(order.deliveryFeeCents || 0, order.currency)} · Arranged by the seller</p></div>}
           {order.paystackReference && ['paid', 'refund_pending', 'refunded'].includes(order.paymentStatus) && <div className="buyer-order-actions"><button type="button" className="outline-button" onClick={() => setReceiptOrder(order)}>View payment receipt</button></div>}
+          {order.status === 'completed' && ['held', 'transfer_pending'].includes(order.payoutStatus) && <div className="buyer-order-actions"><button type="button" className="primary-button" disabled={confirmingOrderId === order._id} onClick={() => confirmReceipt(order)}>{confirmingOrderId === order._id ? 'Processing…' : order.payoutStatus === 'held' ? 'Confirm receipt & release funds' : 'Retry payout request'}</button></div>}
         </article>)}</div>
       </section>
       {receiptOrder && <PaymentReceipt order={receiptOrder} buyer={user} onClose={() => setReceiptOrder(null)} />}
@@ -3112,7 +3133,7 @@ function CartDialog({ items, buyer, onClose, onRemove, onSetQuantity, onCheckout
           </div>
           {error && <p className="form-error" role="alert">{error}</p>}
           <button className="primary-button dialog-submit cart-checkout-button" disabled={busy || !fulfillmentAvailable || (fulfillment === 'seller_delivery' && address.trim().length < 8)} onClick={() => onCheckout(fulfillment, address, selectedDeliveryArea, fulfillment === 'seller_delivery' ? selectedArea?.deliveryFeeCents || 0 : 0, saveAddressForNextTime)}>{busy ? 'Preparing secure checkout…' : <>Continue to secure checkout <Icon name="arrow" size={16} /></>}</button>
-          <p className="cart-secure-note"><Icon name="check" size={14} /> Secure payment powered by Paystack</p>
+          <p className="cart-secure-note"><Icon name="check" size={14} /> Seller payout is delayed until you confirm receipt. Funds stay in Savorly’s Paystack balance; this is not a formal escrow account.</p>
         </> : <div className="cart-empty-state"><span className="cart-empty-icon"><Icon name="bag" size={25} /></span><h3>Your bag is taking a little break.</h3><p>Find something lovely from a local maker and it’ll show up here.</p><button className="primary-button" type="button" onClick={onClose}>Explore the menu</button></div>}
       </section>
     </div>
@@ -3148,7 +3169,7 @@ function OrderSuccessPage({ onHome }) {
         <span className="order-success-icon"><Icon name="check" size={31} strokeWidth={2.2} /></span>
         <span className="eyebrow">PAYMENT CONFIRMED</span>
         <h1 id="order-success-title">Thank you for your order<span className="brand-period">.</span></h1>
-        <p>Your payment was successful and your order has been sent to the seller. You can follow its progress from your account.</p>
+        <p>Your payment was successful and your order has been sent to the seller. Funds stay held until you confirm receipt from your order history.</p>
         <span className="order-success-countdown">Taking you back to the home page in {secondsRemaining} {secondsRemaining === 1 ? 'second' : 'seconds'}.</span>
         <button type="button" className="primary-button order-success-home" onClick={() => onHomeRef.current()}>Go to home now <Icon name="arrow" size={16} /></button>
       </section>

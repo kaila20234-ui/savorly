@@ -23,6 +23,7 @@ const storeSchema = new mongoose.Schema(
     status: { type: String, enum: ['pending_review', 'approved', 'rejected', 'suspended'], default: 'pending_review', index: true },
     reviewNote: { type: String, trim: true, maxlength: 500, default: '' },
     paystackSubaccountCode: { type: String, default: '' },
+    paystackTransferRecipientCode: { type: String, default: '', select: false },
     chargesEnabled: { type: Boolean, default: false },
     payoutsEnabled: { type: Boolean, default: false },
     pickupEnabled: { type: Boolean, default: true },

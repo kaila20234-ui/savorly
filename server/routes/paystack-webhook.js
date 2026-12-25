@@ -5,7 +5,7 @@ import { User } from '../models/User.js'
 import { SellerPlanPayment } from '../models/SellerPlanPayment.js'
 import { PaystackEvent } from '../models/PaystackEvent.js'
 import { AppError, asyncHandler } from '../lib/errors.js'
-import { markOrderPaid, markOrderPaymentFailed } from '../lib/order-payments.js'
+import { getSellerPayoutCents, markOrderPaid, markOrderPaymentFailed } from '../lib/order-payments.js'
 import { activateSellerPlanPayment, addBillingInterval, failSellerPlanPayment } from '../lib/seller-plans.js'
 import { getPaystackEventKey, hasValidPaystackSignature, requirePaystackKey } from '../services/paystack.js'
 
@@ -133,6 +133,30 @@ router.post('/', asyncHandler(async (req, res) => {
       if (order) {
         order.paymentStatus = event.event === 'refund.processed' ? 'refunded' : 'refund_pending'
         await order.save()
+      }
+    } else if (['transfer.success', 'transfer.failed', 'transfer.reversed'].includes(event.event)) {
+      const order = await Order.findOne({ paystackTransferReference: event.data.reference })
+      if (order) {
+        if (event.event === 'transfer.success') {
+          const matchesOrder = event.data.amount === getSellerPayoutCents(order)
+            && event.data.currency?.toLowerCase() === order.currency
+          await Order.updateOne(
+            { _id: order._id, paystackTransferReference: event.data.reference, payoutStatus: { $in: ['transfer_pending', 'failed'] } },
+            matchesOrder
+              ? { $set: { payoutStatus: 'paid_out', paidOutAt: event.data.transferred_at ? new Date(event.data.transferred_at) : new Date() } }
+              : { $set: { payoutStatus: 'failed' } },
+          )
+        } else if (event.event === 'transfer.failed') {
+          await Order.updateOne(
+            { _id: order._id, paystackTransferReference: event.data.reference, payoutStatus: 'transfer_pending' },
+            { $set: { payoutStatus: 'failed' } },
+          )
+        } else {
+          await Order.updateOne(
+            { _id: order._id, paystackTransferReference: event.data.reference, payoutStatus: 'paid_out' },
+            { $set: { payoutStatus: 'failed' } },
+          )
+        }
       }
     }
   } catch (error) {

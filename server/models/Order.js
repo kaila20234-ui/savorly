@@ -45,6 +45,17 @@ const orderSchema = new mongoose.Schema(
     paystackReference: { type: String, default: '' },
     paystackTransactionId: { type: String, default: '' },
     checkoutUrl: { type: String, default: '' },
+    payoutStatus: {
+      type: String,
+      enum: ['not_applicable', 'held', 'transfer_pending', 'paid_out', 'failed'],
+      default: 'not_applicable',
+      index: true,
+    },
+    paystackTransferReference: { type: String, default: '' },
+    paystackTransferCode: { type: String, default: '' },
+    payoutAttempt: { type: Number, min: 0, default: 0 },
+    buyerConfirmedAt: { type: Date, default: null },
+    paidOutAt: { type: Date, default: null },
     reservedAt: { type: Date, default: Date.now },
     completedAt: { type: Date, default: null },
   },
@@ -55,6 +66,7 @@ orderSchema.index({ buyer: 1, idempotencyKey: 1 }, { unique: true })
 orderSchema.index({ store: 1, createdAt: -1 })
 orderSchema.index({ buyer: 1, createdAt: -1 })
 orderSchema.index({ paystackReference: 1 }, { sparse: true })
+orderSchema.index({ paystackTransferReference: 1 })
 orderSchema.index({ status: 1, reservedAt: 1 })
 
 export const Order = mongoose.model('Order', orderSchema)
